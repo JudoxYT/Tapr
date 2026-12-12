@@ -19,21 +19,25 @@ if not exist ".venv\Scripts\pythonw.exe" (
     if errorlevel 1 goto fail
     echo JavaScript-runtime voor YouTube installeren...
     ".venv\Scripts\python.exe" -m pip install deno -q
-    call :shortcut
+    set "SC_MODE=create"
 ) else (
     echo Controleren op nieuwe versies van yt-dlp...
     ".venv\Scripts\python.exe" -m pip install -U -r requirements.txt -q
+    set "SC_MODE=update"
 )
+call :shortcut
 
 start "" ".venv\Scripts\pythonw.exe" app.py
 exit /b 0
 
 :shortcut
+rem Maakt de bureaubladsnelkoppeling (eerste keer) of werkt het icoon bij (als hij al bestaat).
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\Tapr.lnk');" ^
+  "$p=[Environment]::GetFolderPath('Desktop')+'\Tapr.lnk';" ^
+  "if('%SC_MODE%' -eq 'create' -or (Test-Path $p)){" ^
+  "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);" ^
   "$s.TargetPath='%~dp0start.bat';$s.WorkingDirectory='%~dp0';$s.WindowStyle=7;" ^
-  "if(Test-Path '%~dp0assets\icon.ico'){$s.IconLocation='%~dp0assets\icon.ico'};$s.Save()" >nul 2>nul
-echo Snelkoppeling op je bureaublad gemaakt.
+  "if(Test-Path '%~dp0assets\icon.ico'){$s.IconLocation='%~dp0assets\icon.ico,0'};$s.Save()}" >nul 2>nul
 exit /b 0
 
 :nopython

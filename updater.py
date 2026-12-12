@@ -9,9 +9,9 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from paths import APP_DIR, FROZEN
 from version import APP_NAME, GITHUB_REPO, __version__
 
-APP_DIR = Path(__file__).resolve().parent
 # Deze mappen worden bij een update nooit overschreven.
 KEEP = {".venv", "ffmpeg", ".git", "__pycache__", ".github"}
 
@@ -47,8 +47,15 @@ def check_for_update():
     tag = data.get("tag_name") or ""
     if parse_version(tag) <= parse_version(__version__):
         return None
-    asset = next((a["browser_download_url"] for a in data.get("assets", [])
-                  if a.get("name", "").lower().endswith(".zip")), None)
+    asset = None
+    for a in data.get("assets", []):
+        name = a.get("name", "").lower()
+        if FROZEN and name.endswith(".exe") and "setup" in name:
+            asset = a["browser_download_url"]  # geïnstalleerde versie: nieuwe installer
+        elif not FROZEN and name.endswith(".zip"):
+            asset = a["browser_download_url"]  # broncode-versie: zip met de bestanden
+    if FROZEN and not asset:
+        return None
     return {
         "version": tag.lstrip("vV"),
         "notes": data.get("body") or "",
@@ -57,19 +64,29 @@ def check_for_update():
     }
 
 
-def install_update(info: dict, progress=None) -> None:
-    """Downloadt de release-zip en zet de nieuwe bestanden over de huidige heen."""
+def _download(url, dest, progress=None):
+    with _open(url, timeout=60) as r, open(dest, "wb") as f:
+        total = int(r.headers.get("Content-Length") or 0)
+        done = 0
+        while chunk := r.read(1 << 16):
+            f.write(chunk)
+            done += len(chunk)
+            if progress and total:
+                progress(done / total)
+
+
+def install_update(info: dict, progress=None):
+    """Broncode: zet de nieuwe bestanden over de huidige heen en geeft None terug.
+    Geïnstalleerd: downloadt de nieuwe Setup.exe en geeft het pad terug."""
+    if FROZEN:
+        dest = Path(tempfile.mkdtemp(prefix="tapr_setup_")) / f"Tapr-Setup-v{info['version']}.exe"
+        _download(info["download_url"], dest, progress)
+        return str(dest)
+
     tmp = Path(tempfile.mkdtemp(prefix="tapr_update_"))
     try:
         zpath = tmp / "update.zip"
-        with _open(info["download_url"], timeout=60) as r, open(zpath, "wb") as f:
-            total = int(r.headers.get("Content-Length") or 0)
-            done = 0
-            while chunk := r.read(1 << 16):
-                f.write(chunk)
-                done += len(chunk)
-                if progress and total:
-                    progress(done / total)
+        _download(info["download_url"], zpath, progress)
 
         extract = (tmp / "x").resolve()
         with zipfile.ZipFile(zpath) as z:
@@ -94,10 +111,15 @@ def install_update(info: dict, progress=None) -> None:
                 shutil.copy2(item, dest)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    return None
 
 
-def restart_app() -> None:
-    """Start de app opnieuw via start.bat (die ook nieuwe dependencies installeert)."""
+def restart_app(installer=None) -> None:
+    """Geïnstalleerd: draait de nieuwe installer stil (die start Tapr daarna weer).
+    Broncode: start de app opnieuw via start.bat (die ook nieuwe dependencies installeert)."""
+    if installer:
+        subprocess.Popen([installer, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"])
+        return
     bat = APP_DIR / "start.bat"
     if os.name == "nt" and bat.exists():
         subprocess.Popen(["cmd", "/c", "start", "/min", "", str(bat)], cwd=APP_DIR,

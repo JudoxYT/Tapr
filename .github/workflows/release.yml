@@ -1,6 +1,6 @@
 name: Release
 
-# Draait zodra je een tag pusht zoals v1.1.0
+# Draait zodra je een tag pusht zoals v1.2.0
 on:
   push:
     tags: ["v*"]
@@ -10,27 +10,41 @@ permissions:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Check of version.py bij de tag past
+        shell: bash
         run: |
           TAG="${GITHUB_REF_NAME#v}"
-          FILE=$(python3 -c "import re;print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('version.py').read()).group(1))")
+          FILE=$(python -c "import re;print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('version.py').read()).group(1))")
           if [ "$TAG" != "$FILE" ]; then
             echo "::error::Tag is v$TAG maar version.py zegt $FILE. Pas version.py aan."
             exit 1
           fi
 
-      - name: Zip maken
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Onderdelen installeren
         run: |
-          mkdir -p dist/Tapr
-          rsync -a --exclude '.git' --exclude '.github' --exclude 'dist' ./ dist/Tapr/
-          cd dist && zip -qr "Tapr-${GITHUB_REF_NAME}.zip" Tapr
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller deno
+          choco install innosetup -y --no-progress
+
+      - name: Tapr.exe en installer bouwen
+        run: python tools/build_windows.py
+
+      - name: Broncode-zip maken (voor de start.bat-versie)
+        shell: bash
+        run: git archive --format=zip --prefix=Tapr/ -o "dist/Tapr-${GITHUB_REF_NAME}.zip" HEAD
 
       - name: Release publiceren
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Tapr-${{ github.ref_name }}.zip
+          files: |
+            dist/Tapr-Setup-${{ github.ref_name }}.exe
+            dist/Tapr-${{ github.ref_name }}.zip
           generate_release_notes: true

@@ -53,14 +53,24 @@ def friendly_error(msg: str) -> str:
     return m[:220] or "Onbekende fout."
 
 
+def _find_deno():
+    from paths import APP_DIR, RES_DIR
+    for d in (RES_DIR, APP_DIR):  # meegeleverd in de installer
+        exe = d / ("deno.exe" if os.name == "nt" else "deno")
+        if exe.exists():
+            return str(exe)
+    try:  # geïnstalleerd via pip (broncode-versie)
+        from deno import find_deno_bin
+        return find_deno_bin()
+    except Exception:
+        return shutil.which("deno")
+
+
 def _js_runtimes():
     runtimes = {}
-    try:
-        from deno import find_deno_bin
-        runtimes["deno"] = {"path": find_deno_bin()}
-    except Exception:
-        if shutil.which("deno"):
-            runtimes["deno"] = {}
+    deno = _find_deno()
+    if deno:
+        runtimes["deno"] = {"path": deno}
     if shutil.which("node"):
         runtimes["node"] = {}
     return runtimes or None
@@ -157,7 +167,8 @@ def run_job(job: Job, ffmpeg_dir, on_update) -> None:
         if job.cancel:
             raise DownloadCancelled("Geannuleerd")
         info = d.get("info_dict") or {}
-        upd = {"title": info.get("title")}
+        upd = {"title": info.get("title"), "thumb": info.get("thumbnail"),
+               "channel": info.get("uploader") or info.get("channel")}
         if d["status"] == "downloading":
             total = d.get("total_bytes") or d.get("total_bytes_estimate")
             frac = (d.get("downloaded_bytes") or 0) / total if total else None

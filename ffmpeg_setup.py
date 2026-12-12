@@ -6,8 +6,10 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-APP_DIR = Path(__file__).resolve().parent
-BIN_DIR = APP_DIR / "ffmpeg" / "bin"
+from paths import APP_DIR, DATA_DIR
+
+BIN_DIR = DATA_DIR / "ffmpeg" / "bin"
+LEGACY_BIN = APP_DIR / "ffmpeg" / "bin"  # oudere versies zetten ffmpeg naast de app
 FFMPEG_URL = ("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
               "ffmpeg-master-latest-win64-gpl.zip")
 EXE = ".exe" if os.name == "nt" else ""
@@ -15,8 +17,9 @@ EXE = ".exe" if os.name == "nt" else ""
 
 def find_ffmpeg():
     """Map met ffmpeg erin, of None."""
-    if (BIN_DIR / f"ffmpeg{EXE}").exists():
-        return str(BIN_DIR)
+    for d in (BIN_DIR, LEGACY_BIN):
+        if (d / f"ffmpeg{EXE}").exists():
+            return str(d)
     found = shutil.which("ffmpeg")
     return str(Path(found).parent) if found else None
 
