@@ -1,0 +1,36 @@
+name: Release
+
+# Draait zodra je een tag pusht zoals v1.1.0
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check of version.py bij de tag past
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          FILE=$(python3 -c "import re;print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('version.py').read()).group(1))")
+          if [ "$TAG" != "$FILE" ]; then
+            echo "::error::Tag is v$TAG maar version.py zegt $FILE. Pas version.py aan."
+            exit 1
+          fi
+
+      - name: Zip maken
+        run: |
+          mkdir -p dist/Tapr
+          rsync -a --exclude '.git' --exclude '.github' --exclude 'dist' ./ dist/Tapr/
+          cd dist && zip -qr "Tapr-${GITHUB_REF_NAME}.zip" Tapr
+
+      - name: Release publiceren
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Tapr-${{ github.ref_name }}.zip
+          generate_release_notes: true
